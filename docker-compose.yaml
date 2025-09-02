@@ -1,0 +1,57 @@
+services:
+  postgresdb:
+    image: postgres
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - POSTGRES_USER=$POSTGRES_USER
+      - POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+      - POSTGRES_DB=$POSTGRES_DATABASE
+    ports:
+      - $POSTGRES_LOCAL_PORT:$POSTGRES_DOCKER_PORT
+    networks:
+      - app-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 30s
+      timeout: 30s
+      retries: 3
+
+  app:
+    depends_on:
+      - postgresdb
+    networks:
+      - app-network
+    restart: on-failure
+    image: a-service
+    build: .
+    container_name: auth-api
+    env_file: .env
+    ports:
+      - $SPRING_LOCAL_PORT:$SPRING_DOCKER_PORT
+    environment:
+      SPRING_APPLICATION_JSON: >-
+        {
+          "spring.datasource.url": "jdbc:postgresql://postgresdb:${POSTGRES_DOCKER_PORT}/${POSTGRES_DATABASE}",
+          "spring.datasource.username": "${POSTGRES_USER}",
+          "spring.datasource.password": "${POSTGRES_PASSWORD}",
+          "spring.jpa.hibernate.ddl-auto": "update",
+          "spring.jpa.properties.hibernate.dialect": "org.hibernate.dialect.PostgreSQLDialect",
+          "jwt.secret": "${JWT_SECRET}"
+        }
+
+  data-api:
+    image: b-service
+    build: ./data-api
+    container_name: data-api
+    restart: on-failure
+    ports:
+      - "8081:8081"
+    environment:
+      - INTERNAL_TOKEN=${INTERNAL_TOKEN}
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge
